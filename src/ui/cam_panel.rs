@@ -310,7 +310,38 @@ pub fn collision_overlay(ctx: &egui::Context, state: &AppState) {
                 .inner_margin(egui::Margin::symmetric(14, 6))
                 .shadow(egui::epaint::Shadow { offset: [0, 2], blur: 8, spread: 0, color: egui::Color32::from_black_alpha(120) })
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new(format!("⚠ {msg}")).size(16.0).strong().color(egui::Color32::WHITE));
+                    // In one line: the area remembers the width of the warning
+                    // before, a longer one would be broken to it.
+                    ui.add(egui::Label::new(egui::RichText::new(format!("⚠ {msg}")).size(16.0).strong().color(egui::Color32::WHITE)).extend());
                 });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cam::CollisionKind;
+
+    /// 2027-01-02 (screenshot): „Kollision Maschinentisch“ stood in three
+    /// lines in the narrow box of the warning before it.
+    #[test]
+    fn a_longer_collision_warning_stays_in_one_line() {
+        let ctx = egui::Context::default();
+        let mut s = AppState::new();
+        let mut rows = |kind: CollisionKind| {
+            s.cam.collision = Some(kind);
+            let mut n = Vec::new();
+            for _ in 0..4 {
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))), ..Default::default() };
+                let out = ctx.run(input, |ctx| collision_overlay(ctx, &s));
+                n = out.shapes.iter().filter_map(|c| if let egui::Shape::Text(t) = &c.shape { Some(t.galley.rows.len()) } else { None }).collect();
+            }
+            n
+        };
+        let mut kinds = [CollisionKind::RapidInsideStock, CollisionKind::TipInMachineTable, CollisionKind::HolderInMachineTable];
+        kinds.sort_by_key(|k| k.label().chars().count());
+        for k in kinds {
+            assert_eq!(rows(k), [1], "{}", k.label());
+        }
+    }
 }
