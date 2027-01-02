@@ -2,7 +2,7 @@
 
 [Deutsch](README.de.md) · **English**
 
-Website with videos (in German): **[cambene.de](https://cambene.de)**
+Website with videos: **[cambene.de/en](https://cambene.de/en/)**
 
 > [!WARNING]
 > **Use at your own risk.** CAMbene is under development. Every NC
