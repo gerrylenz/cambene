@@ -751,8 +751,8 @@ its collet nut. Tools and holders in the supplied table have German names.
 Engraving points have a section of their own in the tool table, **Engraving
 points**. You create a new one there with **+ New**. Chamfer mills with only one
 cutting edge are shown there by the program itself; with the **Type** in the
-editor you change this. For the calculation both are the same: a cone with a
-tip.
+editor you change this. For engraving the auto plan takes an engraving point first,
+for chamfers a chamfer mill first.
 
 On a relief and on free-form faces of a STEP part you can also choose engraving
 points and tapered mills for the 3D rest finishing: they then go only where the
@@ -954,8 +954,12 @@ and takes the next group only if none in the one before fits:
 
 Material comes before size: an aluminium cutter Ø 6 mm comes before a cutter
 Ø 12 mm for all materials. For holes the diameter counts first, for engraving the
-shape. For chamfers the program always takes a chamfer mill first. An engraving point only
-gets its turn when no chamfer mill fits.
+shape:
+
+- **Engraving and V-carving:** an engraving point first. A chamfer mill only gets its turn
+  when there is no engraving point or none reaches deep enough.
+- **Chamfers:** a chamfer mill first. An engraving point only gets its turn when no chamfer
+  mill fits.
 
 If you choose a machining method yourself, the program first takes an own tool
 that is available, otherwise another own one. In the window of the operation you
@@ -972,8 +976,15 @@ folder `tools` of the data folder.
 
 The diameter is that of the thin pilot, e.g. 3.15. The program takes pilot length
 and shank Ø from the usual sizes of DIN 333 as long as you enter none of your
-own. Measure your tool. For a pointed spotting drill without a pilot, tick **No
-pilot**.
+own. Measure your tool.
+
+**NC spot drills**
+
+A pointed spotting drill without a pilot has a tool type of its own. Choose **NC
+spot drill** at **Type** and enter the diameter and the tip angle. A new one
+starts with 120°, which suits the usual 118° drill. For centre drilling the auto
+plan takes an NC spot drill first. A centre drill with a pilot only gets its turn
+when there is no NC spot drill.
 
 **Own materials**
 

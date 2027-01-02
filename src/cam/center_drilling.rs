@@ -70,11 +70,14 @@ pub fn tool_problem(feature: &CamFeature, tool: &CuttingToolSpec) -> Option<Stri
     None
 }
 
-/// The centre drill for a hole Ø `bore`: the smallest one at least as wide
-/// as the hole (its cone reaches the hole Ø), else the widest; then the
-/// lowest id.
+/// The centre drill for a hole Ø `bore`: a spotting drill (NC-Anbohrer)
+/// before one with a pilot (2027-01-02, the user); of those the smallest one
+/// at least as wide as the hole (its cone reaches the hole Ø), else the
+/// widest; then the lowest id.
 pub fn pick(tools: &[CuttingToolSpec], bore: f64) -> Option<&CuttingToolSpec> {
-    let centre = || tools.iter().filter(|t| t.kind == ToolKind::CenterDrill);
+    let all = || tools.iter().filter(|t| t.kind == ToolKind::CenterDrill);
+    let spot = all().any(|t| t.centre.is_none());
+    let centre = || all().filter(|t| t.centre.is_none() == spot);
     centre()
         .filter(|t| t.diameter + 1e-6 >= bore)
         .min_by(|a, b| a.work_fit.cmp(&b.work_fit).then(a.diameter.total_cmp(&b.diameter)).then(a.id.0.cmp(&b.id.0)))
@@ -108,6 +111,26 @@ mod tests {
         assert_eq!(depth_with(1.2, &t, 6.0, 20.0, &[]), 1.2);
         let steps = [HoleStep { diameter: 12.0, depth: 4.0 }, HoleStep { diameter: 6.0, depth: 21.0 }];
         assert_eq!(depth_with(0.0, &t, 12.0, 4.0, &steps), d(6.0, 20.0));
+    }
+
+    /// 2027-01-02: a spotting drill is taken before a centre drill with a
+    /// pilot, whatever their Ø and numbers; without one the centre drill.
+    #[test]
+    fn a_spotting_drill_comes_before_a_centre_drill() {
+        use crate::cam::tool::CentreForm;
+        let of = |id: u64, d: f64, centre: Option<CentreForm>| {
+            let mut t = CuttingToolSpec::end_mill(crate::scene::object_id::ToolId(id), "c", d);
+            (t.kind, t.centre) = (ToolKind::CenterDrill, centre);
+            t
+        };
+        let pilot = of(91, 8.0, Some(CentreForm { diameter: 3.0, length: 3.0 }));
+        let (s6, s10) = (of(96, 6.0, None), of(97, 10.0, None));
+        let id = |tools: &[CuttingToolSpec], bore: f64| pick(tools, bore).map(|t| t.id.0);
+        let all = [pilot.clone(), s10.clone(), s6.clone()];
+        assert_eq!((id(&all, 5.0), id(&all, 8.0), id(&all, 14.0)), (Some(96), Some(97), Some(97)));
+        assert_eq!(id(&[pilot.clone(), s6], 8.0), Some(96), "narrower than the hole: still before it");
+        assert_eq!(id(&[pilot], 8.0), Some(91));
+        assert_eq!(id(&[], 8.0), None);
     }
 
     #[test]

@@ -772,7 +772,8 @@ Der Standardhalter ist „Spindel ER20 (Spannmutter)“.
 Gravierstichel stehen in der Werkzeugtabelle in einem eigenen Abschnitt
 **Gravierstichel**. Einen neuen legst du dort mit **+ Neu** an. Fasenfräser mit
 nur einer Schneide zeigt das Programm von selbst dort; über den **Typ** im
-Editor stellst du es um. Zum Rechnen sind beide gleich: ein Kegel mit Spitze.
+Editor stellst du es um. Zum Gravieren nimmt der Auto-Plan zuerst einen
+Gravierstichel, zum Fasen zuerst einen Fasenfräser.
 
 Auf einem Relief und auf Freiformflächen eines STEP-Teils kannst du
 Gravierstichel und Kegelfräser auch für das 3D-Restschlichten wählen: Sie fahren dann nur dort, wo der Kugelfräser davor
@@ -977,8 +978,12 @@ Reihenfolge und nimmt die nächste Gruppe erst, wenn in der davor keines passt:
 
 Der Werkstoff geht vor der Größe: Ein Alu-Fräser Ø 6 mm kommt vor einem Fräser
 Ø 12 mm für alle Werkstoffe. Bei Bohrungen zählt zuerst der Durchmesser, beim
-Gravieren zuerst die Form. Zum Fasen nimmt das Programm immer zuerst einen
-Fasenfräser. Ein Gravierstichel kommt nur dran, wenn kein Fasenfräser passt.
+Gravieren zuerst die Form:
+
+- **Gravieren und V-Carving:** zuerst ein Gravierstichel. Ein Fasenfräser kommt
+  nur dran, wenn kein Gravierstichel da ist oder keiner tief genug kommt.
+- **Fasen:** zuerst ein Fasenfräser. Ein Gravierstichel kommt nur dran, wenn
+  kein Fasenfräser passt.
 
 Wählst du eine Bearbeitung selbst, nimmt das Programm zuerst ein vorhandenes
 eigenes Werkzeug und sonst ein anderes eigenes. Im Fenster der Operation
@@ -995,8 +1000,15 @@ Dialog öffnet den Ordner `tools` des Datenordners.
 
 Der Durchmesser ist der des dünnen Zapfens, z. B. 3,15. Zapfenlänge und
 Schaft-Ø nimmt das Programm von den üblichen Größen nach DIN 333, solange du
-keine eigenen Maße einträgst. Miss bei deinem Werkzeug nach. Für einen spitzen
-Anbohrer ohne Zapfen setzt du das Häkchen bei **Ohne Zapfen**.
+keine eigenen Maße einträgst. Miss bei deinem Werkzeug nach.
+
+**NC-Anbohrer**
+
+Ein spitzer Anbohrer ohne Zapfen hat eine eigene Werkzeugart. Wähle beim
+**Typ** den Eintrag **NC-Anbohrer** und trage Durchmesser und Spitzenwinkel
+ein. Neu angelegt steht er auf 120°, das passt zum üblichen 118°-Bohrer.
+Zum Zentrieren nimmt der Auto-Plan zuerst einen NC-Anbohrer. Ein
+Zentrierbohrer mit Zapfen kommt nur dran, wenn kein NC-Anbohrer da ist.
 
 **Eigene Werkstoffe**
 

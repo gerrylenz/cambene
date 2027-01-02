@@ -277,7 +277,7 @@ anlegen.
 - **Werkzeuge:**
   - Tabelle mit bis zu 199 Werkzeugen
   - Typen: Planfräser, Schaftfräser, Torusfräser, Kugelfräser, Fasfräser,
-    Kegelfräser, Bohrer, Zentrierbohrer, Reibahle, Gewindefräser,
+    Kegelfräser, Gravierstichel, Bohrer, Zentrierbohrer, NC-Anbohrer, Reibahle, Gewindefräser,
     Gewindebohrer
   - Schneidstoffe HM, HSS und Keramik
   - Halterkatalog mit 29 Spindelaufnahmen (ER, ISO, SK, BT, CAT, HSK, TTS)

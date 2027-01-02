@@ -1324,10 +1324,11 @@ impl CamEngine {
                         (Some(f), Some((_, k))) => (2.0 * k.atan().to_degrees() - f).abs().round(),
                         _ => 0.0,
                     };
+                    let rank = if engrave { crate::cam::engraving_tool::cone_rank } else { crate::cam::engraving_tool::vcarve_rank };
                     let full = |t: &CuttingToolSpec| crate::cam::engraving_tool::vcarve_depth(t, depth).is_ok_and(|d| d >= depth - 1e-6);
                     tools
                         .iter()
-                        .filter_map(|t| crate::cam::engraving_tool::vcarve_rank(t, depth).map(|r| (t, r)))
+                        .filter_map(|t| rank(t, depth).map(|r| (t, r)))
                         .filter(|(t, _)| t.reach_depth() + 1e-6 >= crate::cam::engraving_tool::vcarve_depth(t, depth).unwrap_or(0.0))
                         .filter(|(t, _)| !engrave || along(t).is_some())
                         .map(|(t, r)| (t, held(t), full(t), off(t), r))

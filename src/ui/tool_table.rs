@@ -41,7 +41,6 @@ pub struct ToolTableState {
     pub edit_shank: f64,
     /// Centre drill: pilot length (0 = usual), or none at all.
     pub edit_pilot: f64,
-    pub edit_no_pilot: bool,
     /// Fixed spindle speed of the tool, 0 = machine value / from vc.
     pub edit_rpm: f64,
     /// The tool being edited as stored: keeps the fields without an editor
@@ -97,7 +96,6 @@ impl Default for ToolTableState {
             edit_stickout: 0.0,
             edit_shank: 0.0,
             edit_pilot: 0.0,
-            edit_no_pilot: false,
             edit_rpm: 0.0,
             edit_base: None,
             edit_helix: 30.0,
@@ -341,19 +339,20 @@ pub(crate) fn show_import(ctx: &egui::Context, state: &mut AppState) {
 }
 
 /// A section of the table: the tools of a kind; the engraving points, chamfer
-/// mills by their shape, have one of their own.
+/// mills by their shape, have one of their own, and so have the spotting
+/// drills (NC-Anbohrer), centre drills without a pilot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Section {
     kind: ToolKind,
-    engraving: bool,
+    apart: bool,
 }
 
 impl Section {
-    /// [`ToolKind::ALL`], the engraving points behind the chamfer mills.
+    /// [`ToolKind::ALL`], the shapes listed apart behind their kind.
     fn all() -> impl Iterator<Item = Section> {
         ToolKind::ALL.into_iter().flat_map(|kind| {
-            let own = Section { kind, engraving: false };
-            std::iter::once(own).chain((kind == ToolKind::ChamferMill).then_some(Section { engraving: true, ..own }))
+            let own = Section { kind, apart: false };
+            std::iter::once(own).chain(matches!(kind, ToolKind::ChamferMill | ToolKind::CenterDrill).then_some(Section { apart: true, ..own }))
         })
     }
 
@@ -362,11 +361,25 @@ impl Section {
     }
 
     fn of(t: &LibraryTool) -> Section {
-        Section { kind: t.kind.normalize(t.corner_radius), engraving: t.is_engraving_point() }
+        Section { kind: t.kind.normalize(t.corner_radius), apart: t.is_listed_apart() }
+    }
+
+    fn is_engraving(self) -> bool {
+        self.apart && self.kind == ToolKind::ChamferMill
+    }
+
+    fn is_spot_drill(self) -> bool {
+        self.apart && self.kind == ToolKind::CenterDrill
     }
 
     fn label(self) -> &'static str {
-        if self.engraving { t!("tool_table.engraving_points") } else { self.kind.short_label() }
+        if self.is_engraving() {
+            t!("tool_table.engraving_points")
+        } else if self.is_spot_drill() {
+            t!("tool_table.spot_drills")
+        } else {
+            self.kind.short_label()
+        }
     }
 }
 
@@ -427,7 +440,7 @@ impl ToolTableState {
             self.edit_holder = t.holder.clone();
             self.edit_stickout = t.stickout;
             self.edit_shank = t.shank_diameter;
-            (self.edit_pilot, self.edit_no_pilot) = (t.pilot_length, t.no_pilot);
+            self.edit_pilot = t.pilot_length;
             self.edit_rpm = t.spindle_rpm.max(0.0);
             self.edit_base = Some(t.clone());
             self.edit_helix = if t.helix_angle_deg > 0.0 {
@@ -447,11 +460,11 @@ impl ToolTableState {
             self.confirm_delete = false;
             self.drop_edits = false;
         } else {
-            let section = Section::at(self.new_kind).unwrap_or(Section { kind: ToolKind::EndMill, engraving: false });
+            let section = Section::at(self.new_kind).unwrap_or(Section { kind: ToolKind::EndMill, apart: false });
             let kind = section.kind;
-            let n = lib.free_own(kind, section.engraving, self.edit_work, &[]).unwrap_or(crate::cam::tool_library::MAX_TOOL_NUMBER);
+            let n = lib.free_own(kind, section.apart, self.edit_work, &[]).unwrap_or(crate::cam::tool_library::MAX_TOOL_NUMBER);
             self.edit_number = n.to_string();
-            self.edit_name = format!("{} Ø6", kind.short_label());
+            self.edit_name = format!("{} Ø6", section.label());
             self.edit_kind = self.new_kind;
             self.edit_diameter = 6.0;
             self.edit_corner = 0.0;
@@ -465,7 +478,7 @@ impl ToolTableState {
             self.edit_holder = String::new();
             self.edit_stickout = 0.0;
             self.edit_shank = 0.0;
-            (self.edit_pilot, self.edit_no_pilot) = (0.0, false);
+            self.edit_pilot = 0.0;
             self.edit_rpm = 0.0;
             self.edit_base = None;
             self.edit_helix = 30.0;
@@ -475,7 +488,11 @@ impl ToolTableState {
             self.edit_thread_rows = 1;
             // The work material stays the one looked at last.
             (self.edit_own, self.edit_available) = (true, true);
-            if section.engraving {
+            if section.is_spot_drill() {
+                // As blunt as the usual 118° drill, which then starts on its middle.
+                self.edit_tip = 120.0;
+            }
+            if section.is_engraving() {
                 self.edit_name = format!("{} Ø3.175", section.label());
                 (self.edit_diameter, self.edit_tip, self.edit_tip_dia) = (3.175, 30.0, 0.2);
                 (self.edit_flutes, self.edit_flute_len, self.edit_overall) = (1, 5.5, 38.0);
@@ -494,7 +511,7 @@ fn reload_editor(state: &mut AppState) {
     let tt = &mut state.tool_table;
     if tt.pick >= lib.tools.len() && let Some(s) = Section::at(tt.edit_kind) {
         let kept = planned_numbers_of(&state.cam_engine, &state.clampings);
-        if let Some(n) = lib.free_own(s.kind, s.engraving, tt.edit_work, &kept) {
+        if let Some(n) = lib.free_own(s.kind, s.apart, tt.edit_work, &kept) {
             state.tool_table.edit_number = n.to_string();
         }
     }
@@ -998,8 +1015,9 @@ fn paint_panel(ui: &mut egui::Ui, state: &mut AppState) {
                                     .range(0.0..=60.0)
                                     .suffix(" °"),
                             ).on_hover_text(t!("tool_table.helix_hint"));
-                            let centre = kind_at(state.tool_table.edit_kind) == Some(ToolKind::CenterDrill);
-                            if !centre || state.tool_table.edit_no_pilot {
+                            let section = Section::at(state.tool_table.edit_kind);
+                            let pilot = section.is_some_and(|s| s.kind == ToolKind::CenterDrill && !s.apart);
+                            if !pilot {
                                 ui.label(t!("tool_table.tip")).on_hover_text(t!("tool_table.tip_hint"));
                                 ui.add(
                                     egui::DragValue::new(&mut state.tool_table.edit_tip)
@@ -1007,8 +1025,7 @@ fn paint_panel(ui: &mut egui::Ui, state: &mut AppState) {
                                         .suffix(" °"),
                                 ).on_hover_text(t!("tool_table.tip_hint"));
                             }
-                            if centre {
-                                if !state.tool_table.edit_no_pilot {
+                            if pilot {
                                     ui.label(t!("tool_table.pilot")).on_hover_text(t!("tool_table.pilot_hint"));
                                     let usual = crate::cam::tool::CentreForm::usual(state.tool_table.edit_diameter).0;
                                     ui.add(
@@ -1021,8 +1038,6 @@ fn paint_panel(ui: &mut egui::Ui, state: &mut AppState) {
                                         let usual = crate::i18n::units::shown(format!("({usual:.1} mm)"));
                                         ui.label(egui::RichText::new(usual).weak()).on_hover_text(t!("tool_table.pilot_hint"));
                                     }
-                                }
-                                ui.checkbox(&mut state.tool_table.edit_no_pilot, t!("tool_table.no_pilot")).on_hover_text(t!("tool_table.no_pilot_hint"));
                             }
                             if kind_at(state.tool_table.edit_kind) == Some(ToolKind::ChamferMill) {
                                 let tip = t!("tool_table.tip_dia_hint");
@@ -1308,7 +1323,7 @@ fn tool_sketch_of(state: &AppState) -> crate::ui::tool_sketch::ToolSketch {
         tip_deg: tt.edit_tip,
         helix_deg: tt.edit_helix,
         stickout,
-        engraving: Section::at(tt.edit_kind).is_some_and(|s| s.engraving),
+        engraving: Section::at(tt.edit_kind).is_some_and(Section::is_engraving),
         tip_dia: tt.edit_tip_dia,
         pilot_len: centre.map_or(0.0, |c| c.0.length),
     }
@@ -1363,8 +1378,8 @@ fn build_preview_tool(tt: &ToolTableState) -> Result<LibraryTool, String> {
         shank_diameter: tt.edit_shank.max(0.0),
         spindle_rpm: tt.edit_rpm.max(0.0),
         pilot_length: if kind == ToolKind::CenterDrill { tt.edit_pilot.max(0.0) } else { 0.0 },
-        no_pilot: kind == ToolKind::CenterDrill && tt.edit_no_pilot,
-        engraving: Section::at(tt.edit_kind).filter(|s| s.kind == ToolKind::ChamferMill).map(|s| s.engraving),
+        no_pilot: Section::at(tt.edit_kind).is_some_and(Section::is_spot_drill),
+        engraving: Section::at(tt.edit_kind).filter(|s| s.kind == ToolKind::ChamferMill).map(|s| s.apart),
         own: tt.edit_own,
         available: tt.edit_available,
         // Only what the name does not say, or what was chosen.
@@ -1949,9 +1964,9 @@ mod tests {
     fn engraving_points_have_their_section() {
         let mut s = AppState::new();
         let in_section = |s: &AppState, i: usize| s.cam.tool_library.tools.iter().filter(|t| Some(Section::of(t)) == Section::at(i)).map(|t| t.number).collect::<Vec<_>>();
-        let engraving = Section::all().position(|s| s.engraving).unwrap();
+        let engraving = Section::all().position(Section::is_engraving).unwrap();
         assert_eq!(kind_at(engraving - 1), Some(ToolKind::ChamferMill));
-        assert_eq!(Section::all().count(), ToolKind::ALL.len() + 1);
+        assert_eq!(Section::all().count(), ToolKind::ALL.len() + 2);
         let old = |n: u32, flutes: u32| -> LibraryTool {
             serde_json::from_value(serde_json::json!({ "number": n, "own": true, "name": format!("T{n}"), "kind": "chamfer_mill", "diameter": 3.175, "tip_angle_deg": 60.0, "tip_diameter": 0.2, "flutes": flutes })).unwrap()
         };
@@ -1980,6 +1995,44 @@ mod tests {
         s.cam.tool_library.save_to_path(&dir.path().join("t.json")).unwrap();
         s.cam.tool_library = crate::cam::tool_library::ToolLibrary::load_from_path(&dir.path().join("t.json")).unwrap();
         assert_eq!((in_section(&s, engraving), in_section(&s, engraving - 1)), (vec![new], vec![82, 83]));
+    }
+
+    /// 2027-01-02 (the user looked for it among the kinds): NC-Anbohrer is a
+    /// kind to choose, a centre drill without a pilot; those from before with
+    /// the box „Ohne Zapfen“ stand there too.
+    #[test]
+    fn spot_drills_have_their_section() {
+        let mut s = AppState::new();
+        let spot = Section::all().position(Section::is_spot_drill).unwrap();
+        assert_eq!(Section::at(spot - 1), Some(Section { kind: ToolKind::CenterDrill, apart: false }));
+        let old = |n: u32, no_pilot: bool| -> LibraryTool {
+            serde_json::from_value(serde_json::json!({ "number": n, "own": true, "name": format!("T{n}"), "kind": "center_drill", "diameter": 3.0, "tip_angle_deg": 90.0, "flutes": 2, "no_pilot": no_pilot })).unwrap()
+        };
+        s.cam.tool_library.tools = vec![old(91, false), old(95, true)];
+        let of = |s: &AppState, n: u32| Section::all().position(|x| x == Section::of(s.cam.tool_library.find(n).unwrap())).unwrap();
+        assert_eq!((of(&s, 91), of(&s, 95)), (spot - 1, spot));
+        // A new one: 120°, no pilot, no cone of 60°.
+        s.tool_table.pick = 2;
+        s.tool_table.new_kind = spot;
+        reload_editor(&mut s);
+        assert!(s.tool_table.edit_name.starts_with(t!("tool_table.spot_drills")), "{}", s.tool_table.edit_name);
+        s.tool_table.edit_diameter = 8.0;
+        apply_edits(&mut s).unwrap();
+        let t = s.cam.tool_library.tools.iter().find(|t| t.diameter == 8.0).unwrap().clone();
+        assert!(t.no_pilot && t.centre_form().is_none());
+        assert_eq!((t.kind, t.tip_angle_deg, t.number), (ToolKind::CenterDrill, 120.0, 96));
+        let spec = s.cam.tool_library.to_session_tools(Material::default()).into_iter().find(|x| x.id.0 == u64::from(t.number)).unwrap();
+        let deep = crate::cam::center_drilling::depth_with(0.0, &spec, 8.0, 20.0, &[]);
+        assert!((deep - 4.0 / 60f64.to_radians().tan()).abs() < 1e-9, "{deep}");
+        // The other kind chosen: with a pilot, and back.
+        for (kind, pilot) in [(spot - 1, true), (spot, false)] {
+            s.tool_table.pick = s.cam.tool_library.tools.iter().position(|t| t.number == 95).unwrap();
+            reload_editor(&mut s);
+            s.tool_table.edit_kind = kind;
+            apply_edits(&mut s).unwrap();
+            assert_eq!(s.cam.tool_library.find(95).unwrap().centre_form().is_some(), pilot);
+            assert_eq!(of(&s, 95), kind);
+        }
     }
 
     /// The import takes over the selection only, replaces nothing and names

@@ -1115,6 +1115,18 @@ impl LibraryTool {
         self.kind == ToolKind::ChamferMill && self.engraving.unwrap_or(self.flutes == 1)
     }
 
+    /// A centre drill without a pilot, pointed up to its Ø (NC-Anbohrer):
+    /// said so, or its shank is no thicker than its Ø.
+    pub fn is_spot_drill(&self) -> bool {
+        let thin = self.shank_diameter > 0.0 && self.shank_diameter < 1.2 * self.diameter;
+        self.kind == ToolKind::CenterDrill && (self.no_pilot || thin)
+    }
+
+    /// Of a shape listed apart from the others of its kind.
+    pub fn is_listed_apart(&self) -> bool {
+        self.is_engraving_point() || self.is_spot_drill()
+    }
+
     /// The work material it is listed under.
     pub fn work_material(&self) -> ToolWork {
         self.work
@@ -1171,10 +1183,9 @@ impl LibraryTool {
     }
 
     /// Shape of a centre drill with its body Ø. `None`: another tool, or a
-    /// spotting drill (said so, or its shank is no thicker than its Ø).
+    /// spotting drill.
     pub fn centre_form(&self) -> Option<(crate::cam::tool::CentreForm, f64)> {
-        let thin = self.shank_diameter > 0.0 && self.shank_diameter < 1.2 * self.diameter;
-        if self.kind != ToolKind::CenterDrill || self.no_pilot || thin {
+        if self.kind != ToolKind::CenterDrill || self.is_spot_drill() {
             return None;
         }
         let (length, body) = crate::cam::tool::CentreForm::usual(self.diameter);
@@ -1902,12 +1913,13 @@ impl ToolLibrary {
 
     /// Number for a new own tool: after the last one of its kind and work
     /// material, a new group from the next ten on; else the first free one.
-    /// The first own tool is T1. `kept`: numbers not to use.
-    pub fn free_own(&self, kind: ToolKind, engraving: bool, work: ToolWork, kept: &[u32]) -> Option<u32> {
+    /// The first own tool is T1. `apart`: see [`LibraryTool::is_listed_apart`];
+    /// `kept`: numbers not to use.
+    pub fn free_own(&self, kind: ToolKind, apart: bool, work: ToolWork, kept: &[u32]) -> Option<u32> {
         let parted = self.has_own();
         let free = |n: &u32| (1..=MAX_TOOL_NUMBER).contains(n) && !kept.contains(n) && !self.tools.iter().any(|t| t.number == *n && (parted || !t.of_catalog()));
         let last = |f: &dyn Fn(&LibraryTool) -> bool| self.tools.iter().filter(|t| t.own && f(t)).map(|t| t.number).max();
-        let like = |t: &LibraryTool| t.kind == kind && t.is_engraving_point() == engraving;
+        let like = |t: &LibraryTool| t.kind == kind && t.is_listed_apart() == apart;
         let after = last(&|t| like(t) && t.work_material() == work).or_else(|| last(&like)).map(|n| n + 1);
         let group = last(&|_| true).map_or(1, |n| n.div_ceil(10) * 10 + 1);
         after.filter(free).or(Some(group).filter(free)).or_else(|| (1..=MAX_TOOL_NUMBER).find(free))
@@ -1960,7 +1972,7 @@ impl ToolLibrary {
             return Err(t!("tool_table.torch_not_copied").into());
         }
         (tool.own, tool.available) = (true, true);
-        tool.number = self.free_own(tool.kind, tool.is_engraving_point(), tool.work_material(), &[]).ok_or_else(|| t!("tool_library.no_free_number").to_string())?;
+        tool.number = self.free_own(tool.kind, tool.is_listed_apart(), tool.work_material(), &[]).ok_or_else(|| t!("tool_library.no_free_number").to_string())?;
         let n = tool.number;
         self.put(tool, None)?;
         Ok(n)

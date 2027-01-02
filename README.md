@@ -266,7 +266,7 @@ be edited, excluded or added by hand in the browser.
 - **Tools:**
   - table with up to 199 tools
   - types: face mill, flat end mill, bull nose, ball end mill, chamfer mill,
-    tapered mill, drill, spot drill, reamer, thread mill, tap
+    tapered mill, engraving point, drill, centre drill, NC spot drill, reamer, thread mill, tap
   - cutting materials carbide, HSS and ceramic
   - holder catalogue with 29 spindle interfaces (ER, ISO, SK, BT, CAT, HSK,
     TTS) and clamping types (collet, Weldon, shrink fit)

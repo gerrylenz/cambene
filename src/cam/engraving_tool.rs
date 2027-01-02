@@ -60,13 +60,32 @@ fn unsuited(tool: &CuttingToolSpec, step: f64) -> f64 {
     step * tool.work_fit as u8 as f64
 }
 
+/// What a tool made for engraving gains in a rank, more than its work
+/// material and its shape count (2027-01-02, the user: an engraving point
+/// before all others, as chamfers take a chamfer mill first).
+const MADE_FOR: f64 = 200.0;
+
+/// An engraving point, then a taper mill, then a chamfer mill.
+fn trade(tool: &CuttingToolSpec) -> f64 {
+    match tool.kind.normalize(tool.corner_radius) {
+        ToolKind::ChamferMill if tool.engraving_point => 2.0 * MADE_FOR,
+        ToolKind::TaperMill => MADE_FOR,
+        _ => 0.0,
+    }
+}
+
+/// Reaching the whole depth counts before everything else.
+fn whole(share: f64) -> f64 {
+    if share >= 1.0 - 1e-6 { 1000.0 } else { 0.0 }
+}
+
 /// Auto-Plan rank of `tool` along lines (higher is better): the full depth,
-/// a pointed tool, then the finer groove.
+/// a pointed tool, one made for it (see [`trade`]), then the finer groove.
 pub fn line_rank(tool: &CuttingToolSpec, depth: f64) -> Option<f64> {
     let p = line_plan(tool, depth).ok()?;
     let share = if depth > 1e-9 { (p.depth / depth).min(1.0) } else { 1.0 };
     let pointed = if p.kind == EngraveKind::Flat { 0.0 } else { 100.0 };
-    (2.0 * p.r_top <= MAX_LINE_GROOVE_MM).then_some(1000.0 * share + pointed - 2.0 * p.r_top - unsuited(tool, 30.0))
+    (2.0 * p.r_top <= MAX_LINE_GROOVE_MM).then_some(1000.0 * share + pointed + trade(tool) - 2.0 * p.r_top - unsuited(tool, 30.0))
 }
 
 /// How `tool` engraves a stroke `width` wide and `depth` deep.
@@ -141,8 +160,9 @@ pub const MIN_APPROX_DEPTH_MM: f64 = 0.05;
 
 /// Auto-Plan rank of `tool` for a stroke (higher is better): engraving
 /// points and taper mills always before end mills (accepted 2026-12-07),
-/// among them the one that reaches deepest, a taper before a point at the
-/// same depth, then the smaller angle. `None`: the tool cannot engrave it.
+/// among them those reaching the whole depth, the one made for it (see
+/// [`trade`]), the one that reaches deepest, then the smaller angle. `None`:
+/// the tool cannot engrave it.
 pub fn engrave_rank(tool: &CuttingToolSpec, width: f64, depth: f64) -> Option<f64> {
     let p = engrave_plan(tool, width, depth).ok()?;
     let tan = tool.engraving_cone().map_or(0.0, |c| c.1);
@@ -150,8 +170,7 @@ pub fn engrave_rank(tool: &CuttingToolSpec, width: f64, depth: f64) -> Option<f6
         EngraveKind::Flat => tool.diameter,
         EngraveKind::Taper | EngraveKind::Point => {
             let share = if depth > 1e-9 { (p.depth / depth).min(1.0) } else { 1.0 };
-            let taper = if p.kind == EngraveKind::Taper { 1.0 } else { 0.0 };
-            1000.0 + 100.0 * share + 10.0 * taper - tan
+            1000.0 + whole(share) + trade(tool) + 100.0 * share - tan
         }
     })
 }
@@ -171,14 +190,28 @@ pub fn vcarve_depth(tool: &CuttingToolSpec, depth: f64) -> Result<f64, String> {
 }
 
 /// Auto-Plan rank of `tool` for V-Carving an engraving `depth` deep
-/// (higher is better): the one reaching the full depth, an engraving point
-/// before a taper mill, then the finer tip. `None`: no V-Carving tool.
+/// (higher is better): as [`cone_rank`], then the angle nearest to 90° (a
+/// slim point leaves wide strokes to clear), then the finer tip. `None`: no
+/// V-Carving tool.
 pub fn vcarve_rank(tool: &CuttingToolSpec, depth: f64) -> Option<f64> {
+    let (_, tan) = tool.engraving_cone()?;
+    let angle = 2.0 * tan.atan().to_degrees();
+    Some(cone_rank(tool, depth)? - 5.0 * (angle - 90.0).abs() / 90.0)
+}
+
+/// Rank of a pointed tool `depth` deep (higher is better): the one reaching
+/// the full depth, an engraving point, a chamfer mill, a taper mill, then
+/// the finer tip. `None`: not pointed.
+pub fn cone_rank(tool: &CuttingToolSpec, depth: f64) -> Option<f64> {
     let d = vcarve_depth(tool, depth).ok()?;
     let (tip_r, _) = tool.engraving_cone()?;
     let share = if depth > 1e-9 { (d / depth).min(1.0) } else { 1.0 };
-    let point = if tool.kind.normalize(tool.corner_radius) == ToolKind::ChamferMill { 1.0 } else { 0.0 };
-    Some(100.0 * share + 10.0 * point - tip_r - unsuited(tool, 12.0))
+    let point = match tool.kind.normalize(tool.corner_radius) {
+        ToolKind::ChamferMill if tool.engraving_point => MADE_FOR,
+        ToolKind::ChamferMill => 10.0,
+        _ => 0.0,
+    };
+    Some(whole(share) + 100.0 * share + point - tip_r - unsuited(tool, 12.0))
 }
 
 /// How a tool engraves a wrapped feature (Gravieren abgewickelt, 2026-12-27).
@@ -303,6 +336,30 @@ mod tests {
         assert!((w.depth - want).abs() < 1e-9 && (2.0 * w.r_top - 1.0).abs() < 1e-9, "{w:?}");
         assert!(w.note.unwrap().contains("statt 0.80"));
         assert!(engrave_plan(&CuttingToolSpec::end_mill(ToolId(4), "EM1", 1.0), 1.0, 0.8).is_ok());
+    }
+
+    /// 2027-01-02 (the user's table): the chamfer mill of Ø4 with a sharp tip
+    /// was taken for V-Carving, its tip being finer than every engraving
+    /// point's. An engraving point comes first wherever it reaches the depth.
+    #[test]
+    fn an_engraving_point_engraves_before_a_chamfer_mill() {
+        use crate::cam::tool::WorkFit;
+        let made = |angle: f64, tip_diameter: f64| CuttingToolSpec { engraving_point: true, tip_diameter, ..point(angle) };
+        let points = [made(20.0, 0.1), made(30.0, 0.2), made(60.0, 0.2), made(90.0, 0.2)];
+        let mill = CuttingToolSpec { diameter: 4.0, tip_diameter: 0.0, work_fit: WorkFit::Meant, ..point(90.0) };
+        for t in &points {
+            for d in [0.2, 0.8, 1.4] {
+                assert!(vcarve_rank(t, d) > vcarve_rank(&mill, d), "V-Carving {d}: {:?}", t.tip_angle_deg);
+                assert!(line_rank(t, d) > line_rank(&mill, d), "lines {d}: {:?}", t.tip_angle_deg);
+                assert!(cone_rank(t, d) > cone_rank(&mill, d));
+            }
+            assert!(engrave_rank(t, 1.0, 0.8) > engrave_rank(&mill, 1.0, 0.8), "stroke: {:?}", t.tip_angle_deg);
+        }
+        // V-Carving: of the points the one of 90°, while it reaches the depth.
+        let best = |d: f64| points.iter().max_by(|a, b| vcarve_rank(a, d).unwrap().total_cmp(&vcarve_rank(b, d).unwrap())).unwrap().tip_angle_deg;
+        assert_eq!((best(0.8), best(2.0)), (Some(90.0), Some(60.0)));
+        // Deeper than the 90° point is wide: the chamfer mill before it.
+        assert!(vcarve_rank(&mill, 1.8) > vcarve_rank(&points[3], 1.8));
     }
 
     /// Pointed tools rank before a fitting end mill; among them the deepest.
